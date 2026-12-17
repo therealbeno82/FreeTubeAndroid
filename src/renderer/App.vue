@@ -7,7 +7,8 @@
       isLocaleRightToLeft: isLocaleRightToLeft,
       isSideNavOpen: isSideNavOpen,
       hideLabelsSideBar: hideLabelsSideBar && !isSideNavOpen,
-      noTapHighlight: !tapHighlight
+      noTapHighlight: !tapHighlight,
+      tv: isOnTelevision
     }"
   >
     <TopNav
@@ -108,7 +109,6 @@
 </template>
 
 <script setup>
-import { marked } from 'marked'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -136,16 +136,31 @@ import { translateWindowTitle } from './helpers/strings'
 import { loadLocale } from './i18n/index'
 
 import android from 'android'
-import { getUpdateInfo, updateAndroidTheme } from './helpers/android/system'
+import { getUpdateInfo, isDebugBuild, isTelevision, updateAndroidTheme } from './helpers/android/system'
+import { installSpatialNavigation } from './helpers/android/spatialNavigation'
 
 const route = useRoute()
 const router = useRouter()
 const { locale, t } = useI18n()
 
+/**
+ * Resolved once at startup: whether this is a television, where the user navigates with
+ * a d-pad instead of a pointer. Always false off android.
+ * @type {boolean}
+ */
+const isOnTelevision = isTelevision()
+
+/** @type {(() => void) | null} */
+let uninstallSpatialNavigation = null
+
+function handleYoutubeLinkEvent({ link }) {
+  handleYoutubeLink(link)
+}
+
 const tapHighlight = computed(() => store.getters.getTapHighlight)
 
 /** @type {import('vue').ComputedRef<boolean>} */
-const isSideNavOpen = computed(() => store.getters.getIsSideNavOpen)
+const isSideNavOpen = computed(() => isOnTelevision || store.getters.getIsSideNavOpen)
 
 /** @type {import('vue').ComputedRef<boolean>} */
 const hideLabelsSideBar = computed(() => store.getters.getHideLabelsSideBar)
@@ -206,9 +221,7 @@ onMounted(async () => {
     }
 
     if (process.env.IS_ANDROID) {
-      window.addEventListener('youtube-link', ({ link }) => {
-        handleYoutubeLink(link)
-      })
+      window.addEventListener('youtube-link', handleYoutubeLinkEvent)
       if (location.search.indexOf('?intent=') !== -1) {
         const intent = location.search.split('?intent=')[1]
         const uri = decodeURIComponent(intent)
@@ -216,6 +229,17 @@ onMounted(async () => {
       }
       window.addEventListener('enabled-light-mode', updateTheme)
       window.addEventListener('enabled-dark-mode', updateTheme)
+
+      if (isOnTelevision) {
+        // outlines are hidden until the user presses a key, which assumes there is a
+        // pointer to fall back on. on a television there isn't, so show them up front
+        // rather than waiting for the first d-pad press.
+        store.dispatch('showOutlines')
+
+        // a d-pad arrives as arrow keys, whose default action is to scroll. without this
+        // the remote slides the page around instead of moving between controls.
+        uninstallSpatialNavigation = installSpatialNavigation()
+      }
     }
 
     dataReady.value = true
@@ -242,6 +266,15 @@ onBeforeUnmount(() => {
   document.removeEventListener('dragstart', handleDragStart)
   document.removeEventListener('click', handleClick)
   document.removeEventListener('auxclick', handleAuxClick)
+
+  uninstallSpatialNavigation?.()
+  uninstallSpatialNavigation = null
+
+  if (process.env.IS_ANDROID) {
+    window.removeEventListener('youtube-link', handleYoutubeLinkEvent)
+    window.removeEventListener('enabled-light-mode', updateTheme)
+    window.removeEventListener('enabled-dark-mode', updateTheme)
+  }
 })
 
 /** @type {import('vue').ComputedRef<string>} */
@@ -298,6 +331,12 @@ const updateBannerMessage = computed(() => {
 })
 
 async function checkForNewUpdates() {
+  // Debug / dev builds always look "out of date" against the latest release, so they
+  // would nag with an update banner on every launch. Only check in non-debug builds.
+  if (isDebugBuild()) {
+    return
+  }
+
   if (!checkForUpdates.value) {
     return
   }
@@ -338,6 +377,19 @@ function openDownloadsPage() {
 const outlinesHidden = computed(() => store.getters.getOutlinesHidden)
 
 /**
+ * Keys that mean the user is navigating without a pointer, so focus outlines have to be
+ * visible. A television remote's d-pad arrives as arrow keys and never sends Tab, which
+ * is why arrows count here and not just Tab.
+ */
+const FOCUS_REVEALING_KEYS = new Set([
+  'Tab',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight'
+])
+
+/**
  * @param {KeyboardEvent} event
  */
 function handleKeyboardShortcuts(event) {
@@ -346,12 +398,34 @@ function handleKeyboardShortcuts(event) {
     store.commit('setIsKeyboardShortcutPromptShown', !isKeyboardShortcutPromptShown.value)
   }
 
-  if (event.key === 'Tab') {
+  if (FOCUS_REVEALING_KEYS.has(event.key)) {
     store.dispatch('showOutlines')
+  }
+
+  // TV spec 4: Backspace returns Home unless in Search (then delete)
+  const hasModifier = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+  if (isOnTelevision && event.key === 'Backspace' && !hasModifier) {
+    const active = document.activeElement
+    const isInput = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+    // The search overlay registers itself as a prompt, so this covers it along with
+    // every other prompt: navigating away underneath one would leave it stranded.
+    if (isAnyPromptOpen.value || isInput) {
+      // let FtInput / virtual keyboard handle deletion
+      return
+    }
+    event.preventDefault()
+    router.push({ path: landingPage.value })
   }
 }
 
 function handleMouseDown() {
+  // there is no pointer on a television, so anything that looks like one is a remote
+  // with a trackpad. hiding the outlines there would leave the user with no way to tell
+  // what is focused.
+  if (isOnTelevision) {
+    return
+  }
+
   store.dispatch('hideOutlines')
 }
 
@@ -741,4 +815,5 @@ function handleDragStart(event) {
 </script>
 
 <style src="./themes.css" />
+<style src="./styles/tv.css" />
 <style scoped src="./App.css" />

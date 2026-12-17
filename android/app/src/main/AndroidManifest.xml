@@ -7,6 +7,18 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
 
+  <!--
+    Television support. Both are declared not-required so the same apk still installs on
+    phones and tablets: leanback advertises tv compatibility, and marking the touchscreen
+    optional is what stops tv app stores filtering the app out entirely.
+  -->
+  <uses-feature
+    android:name="android.software.leanback"
+    android:required="false" />
+  <uses-feature
+    android:name="android.hardware.touchscreen"
+    android:required="false" />
+
   <supports-screens
     android:anyDensity="true"
     android:smallScreens="true"
@@ -16,10 +28,11 @@
     android:xlargeScreens="true" />
 
   <application
-    android:allowBackup="true"
+    android:allowBackup="false"
     android:dataExtractionRules="@xml/data_extraction_rules"
     android:fullBackupContent="@xml/backup_rules"
     android:icon="@mipmap/ic_launcher"
+    android:banner="@drawable/tv_banner"
     android:label="@string/app_name"
     android:roundIcon="@mipmap/ic_launcher_round"
     android:supportsRtl="true"
@@ -35,12 +48,13 @@
     </service>
 
     <receiver android:name=".MediaControlsReceiver"
-      android:exported="true">
+      android:exported="false">
       <intent-filter>
-        <action android:name="play" />
-        <action android:name="pause" />
-        <action android:name="previous" />
-        <action android:name="next" />
+        <action android:name="io.freetubeapp.freetube.play" />
+        <action android:name="io.freetubeapp.freetube.pause" />
+        <action android:name="io.freetubeapp.freetube.previous" />
+        <action android:name="io.freetubeapp.freetube.next" />
+        <action android:name="io.freetubeapp.freetube.dismiss" />
       </intent-filter>
     </receiver>
 
@@ -54,7 +68,8 @@
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
-
+        <!-- puts the app on the android tv / google tv home row -->
+        <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
       </intent-filter>
 
       <intent-filter>

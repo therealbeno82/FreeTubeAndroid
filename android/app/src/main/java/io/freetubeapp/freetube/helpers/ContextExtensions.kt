@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.Intent.EXTRA_KEY_EVENT
+import android.content.pm.PackageManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState.STATE_PLAYING
 import android.os.Build
@@ -26,8 +27,8 @@ import java.io.File
 
 fun Context.createNotificationChannel(channelId: String): NotificationChannel {
   val notificationManager = NotificationManagerCompat.from(this)
-  val channel = notificationManager.getNotificationChannel(channelId, "Media Controls")
-    ?: NotificationChannel(channelId, "Media Controls", NotificationManager.IMPORTANCE_MIN)
+  val channel = notificationManager.getNotificationChannel(channelId)
+    ?: NotificationChannel(channelId, "Media Controls", NotificationManager.IMPORTANCE_LOW)
 
   channel.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
   notificationManager.createNotificationChannel(channel)
@@ -37,7 +38,6 @@ fun Context.createNotificationChannel(channelId: String): NotificationChannel {
 fun Context.createMediaSession(channelId: String, dispatchEvent: (String) -> Unit, updatePos: (Long) -> Unit): MediaSession {
   // add the callbacks && listeners
   val session = MediaSession(this, channelId)
-  session.isActive = true
 
   session.setCallback(object : MediaSession.Callback() {
     override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
@@ -53,18 +53,22 @@ fun Context.createMediaSession(channelId: String, dispatchEvent: (String) -> Uni
         when (keyEvent.keyCode) {
           KEYCODE_MEDIA_PLAY -> {
             dispatchEvent("media-play")
+            true
           }
           KEYCODE_MEDIA_PAUSE -> {
             dispatchEvent("media-pause")
+            true
           }
           KEYCODE_MEDIA_NEXT -> {
             dispatchEvent("media-next")
+            true
           }
           KEYCODE_MEDIA_PREVIOUS -> {
             dispatchEvent("media-previous")
+            true
           }
+          else -> super.onMediaButtonEvent(mediaButtonIntent)
         }
-        false
       }
     }
 
@@ -98,11 +102,13 @@ fun Context.createMediaSession(channelId: String, dispatchEvent: (String) -> Uni
 }
 
 
+const val MEDIA_CONTROLS_ACTION_PREFIX = "io.freetubeapp.freetube."
+
 fun Context.getMediaControlsIntent(action: String): Intent {
   return Intent(
     this,
     MediaControlsReceiver::class.java
-  ).setAction(action)
+  ).setAction("$MEDIA_CONTROLS_ACTION_PREFIX$action")
 }
 
 fun Context.getAction(icon: Int, label: String, action: String): Notification.Action {
@@ -111,7 +117,7 @@ fun Context.getAction(icon: Int, label: String, action: String): Notification.Ac
     icon,
     label,
     PendingIntent.getBroadcast(
-      this, 1,
+      this, action.hashCode(),
       getMediaControlsIntent(action),
       PendingIntent.FLAG_IMMUTABLE
     )
@@ -173,7 +179,7 @@ fun Context.createNotification(session: MediaSession, channelId: String, state: 
     .setContentIntent(
       PendingIntent.getActivity(
         this,
-        1,
+        100,
         Intent(Intent.ACTION_MAIN)
           .addCategory(Intent.CATEGORY_LAUNCHER)
           .setClass(this,  MainActivity::class.java),
@@ -183,8 +189,8 @@ fun Context.createNotification(session: MediaSession, channelId: String, state: 
     .setDeleteIntent(
       PendingIntent.getBroadcast(
         this,
-        1,
-        getMediaControlsIntent( "pause"),
+        101,
+        getMediaControlsIntent("dismiss"),
         PendingIntent.FLAG_IMMUTABLE
       )
     )
@@ -200,10 +206,28 @@ fun Context.getDataDirectory(): String? {
 }
 
 fun Context.resolveAmbiguousUri(givenUri: String): DocumentFile? {
-  return  if (givenUri.startsWith("data://")) {
-    val path = givenUri.split("data://")[1]
-    DocumentFile.fromFile(File(getDataDirectory(), path))
+  return if (givenUri.startsWith("data://")) {
+    val path = givenUri.removePrefix("data://")
+    val dataDir = getDataDirectory() ?: return null
+    val base = File(dataDir).canonicalFile
+    val target = File(base, path).canonicalFile
+    val basePath = base.path
+    if (target != base && !target.path.startsWith(basePath + File.separator)) {
+      return null
+    }
+    DocumentFile.fromFile(target)
   } else {
     DocumentFile.fromSingleUri(this, givenUri.toUri())
   }
+}
+
+/**
+ * whether this app is running on a television
+ *
+ * checks the leanback system feature first, because some tv devices (and most emulators
+ * running a tv image) report the feature without setting the ui mode
+ */
+fun Context.isTelevision(): Boolean {
+  return packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+    resources.configuration.isTelevision()
 }

@@ -7,13 +7,16 @@ import android.content.Intent
 open class MediaControlsReceiver : BroadcastReceiver() {
 
   companion object Static {
-    lateinit var notifyMediaSessionListeners: (String) -> Unit
+    var notifyMediaSessionListeners: ((String) -> Unit)? = null
   }
 
   override fun onReceive(context: Context?, intent: Intent?) {
-    val action = intent?.action
+    val action = intent?.action?.removePrefix("io.freetubeapp.freetube.")
     if (action != null) {
-      notifyMediaSessionListeners(action)
+      try {
+        notifyMediaSessionListeners?.invoke(action)
+      } catch (_: Exception) {
+      }
     }
   }
 }

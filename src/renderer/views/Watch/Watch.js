@@ -362,9 +362,11 @@ export default defineComponent({
     this.currentPlaybackRate = this.$store.getters.getDefaultPlayback
   },
   mounted: function () {
-    window.addEventListener('media-next', this.mediaNext)
-    window.addEventListener('media-previous', this.mediaPrevious)
-    window.addEventListener('media-seek', this.mediaSeek)
+    if (process.env.IS_ANDROID) {
+      window.addEventListener('media-next', this.mediaNext)
+      window.addEventListener('media-previous', this.mediaPrevious)
+      window.addEventListener('media-seek', this.mediaSeek)
+    }
     this.onMountedDependOnLocalStateLoading()
   },
   beforeUnmount() {
@@ -520,6 +522,12 @@ export default defineComponent({
     },
 
     setViewingModeOnFirstLoad: function () {
+      // On Android always start in fullscreen — a touchscreen has no keyboard shortcut
+      // for the inline fullscreen button either, and windowed playback is too small.
+      if (process.env.IS_ANDROID) {
+        this.startNextVideoInFullscreen = true
+        return
+      }
       switch (this.defaultViewingMode) {
         case 'theatre':
           this.useTheatreMode = this.theatrePossible
@@ -538,6 +546,10 @@ export default defineComponent({
     },
 
     setViewingModeOnRouteChange: function () {
+      if (process.env.IS_ANDROID) {
+        this.startNextVideoInFullscreen = true
+        return
+      }
       switch (this.defaultViewingMode) {
         case 'fullscreen_always_on':
           this.startNextVideoInFullscreen = true

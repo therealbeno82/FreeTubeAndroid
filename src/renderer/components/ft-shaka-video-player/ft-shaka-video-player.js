@@ -32,6 +32,7 @@ import {
 import { MANIFEST_TYPE_SABR } from '../../helpers/player/SabrManifestParser'
 import { setupSabrScheme } from '../../helpers/player/SabrSchemePlugin'
 import { STATE_BUFFERING, STATE_PAUSED, STATE_PLAYING, updateMediaSessionState } from '../../helpers/android/media-session'
+import { isTelevision } from '../../helpers/android/system'
 import android from 'android'
 
 /** @typedef {import('../../helpers/sponsorblock').SponsorBlockCategory} SponsorBlockCategory */
@@ -2775,10 +2776,10 @@ export default defineComponent({
           updateMediaSessionState(videoElement.paused ? STATE_PAUSED : STATE_PLAYING, Math.floor(videoElement.currentTime * 1000))
         })
         updateBufferInterval = setInterval(() => {
-          if (videoElement.buffered.length == 0) {
+          if (videoElement.buffered.length === 0) {
             updateMediaSessionState(videoElement.paused ? STATE_PAUSED : STATE_BUFFERING, Math.floor(videoElement.currentTime * 1000))
           }
-        }, 0)
+        }, 500)
       }
 
       const volume = sessionStorage.getItem('volume')
@@ -3092,9 +3093,56 @@ export default defineComponent({
         createChapterMarkers()
       }
 
-      if (startInFullscreen && process.env.IS_ELECTRON) {
+      if (startInFullscreen) {
         startInFullscreen = false
-        window.ftElectron.requestFullscreen()
+        if (process.env.IS_ELECTRON) {
+          window.ftElectron.requestFullscreen()
+        } else if (process.env.IS_ANDROID) {
+          // The request settling and document.fullscreenElement being set are not the
+          // same moment, so give the change event a chance before deciding it failed.
+          // Deciding too early would turn on full-window on top of real fullscreen.
+          const fullscreenEngaged = () => {
+            if (document.fullscreenElement) {
+              return Promise.resolve(true)
+            }
+            return new Promise((resolve) => {
+              const done = () => {
+                clearTimeout(timer)
+                document.removeEventListener('fullscreenchange', done)
+                resolve(!!document.fullscreenElement)
+              }
+              const timer = setTimeout(done, 500)
+              document.addEventListener('fullscreenchange', done)
+            })
+          }
+
+          let engaged = false
+          try {
+            const controls = ui.getControls()
+            if (controls && typeof controls.toggleFullScreen === 'function') {
+              await controls.toggleFullScreen()
+              engaged = await fullscreenEngaged()
+            } else if (container.value.requestFullscreen) {
+              await container.value.requestFullscreen()
+              engaged = await fullscreenEngaged()
+            } else if (video.value.requestFullscreen) {
+              await video.value.requestFullscreen()
+              engaged = await fullscreenEngaged()
+            }
+          } catch (e) {
+            console.warn('Android auto-fullscreen failed', e)
+          }
+          // The Fullscreen API can be blocked in a WebView when there is no user gesture,
+          // or shaka can silently take a no-op path. If it did not actually engage, fall
+          // back to in-page full-window which overlays the whole app and takes over the
+          // screen (covering the sidebar / top bar).
+          if (!engaged) {
+            events.dispatchEvent(new CustomEvent('setFullWindow', { detail: true }))
+          }
+          // Give the player a focused target — it is the single navigation destination
+          // and Enter on it toggles play/pause.
+          nextTick(() => container.value?.focus({ preventScroll: true }))
+        }
       }
     }
 
@@ -3421,10 +3469,52 @@ export default defineComponent({
       showOverlayControls()
     }
 
+    /**
+     * On a television the d-pad treats the player as one destination rather than a row of
+     * controls, so the container itself takes focus and answers the centre button.
+     */
+    const isOnTelevision = isTelevision()
+
+    /**
+     * Called when the d-pad arrives on the player. Raising the controls is what tells the
+     * viewer that the remote is now driving playback rather than the page.
+     */
+    function showTelevisionControls() {
+      if (ui !== null) {
+        showOverlayControls()
+      }
+    }
+
+    /**
+     * The centre button of a remote reaches the focused container as an ordinary Enter.
+     * @param {KeyboardEvent} event
+     */
+    function handleTelevisionSelect(event) {
+      const video_ = video.value
+
+      if (video_ === null) {
+        return
+      }
+
+      event.preventDefault()
+
+      if (video_.paused) {
+        video_.play()
+      } else {
+        video_.pause()
+      }
+
+      showTelevisionControls()
+    }
+
     return {
       container,
       video,
       vrCanvas,
+
+      isOnTelevision,
+      showTelevisionControls,
+      handleTelevisionSelect,
 
       fullWindowEnabled,
       forceAspectRatio,
