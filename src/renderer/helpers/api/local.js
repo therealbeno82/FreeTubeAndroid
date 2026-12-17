@@ -427,19 +427,9 @@ async function getWatchHTMLWatchPage(videoId, fetchFunc) {
 
   playerId ??= htmlPage.match(/<script[^>]+src="[^">]+player\/([^/]+)\/[^"]+\/base.js"/)?.[1]
 
-  const playerResponseStr = htmlPage.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});/)?.[1]
-  let playerResponse
-
-  // not fatal if it is missing as we can retrieve it from Innertube ourselves
-  if (playerResponseStr) {
-    try {
-      playerResponse = JSON.parse(playerResponseStr)
-    } catch (e) {
-      console.warn('/player response extracted from the HTML page is invalid JSON', e)
-    }
-  } else {
-    console.warn('Could not find /player response in the HTML page')
-  }
+  // The /player response embedded in the page (ytInitialPlayerResponse) is deliberately not
+  // used: since December 2026 YouTube answers its streaming URLs with 403, so playback fails
+  // (upstream FreeTube #10230). getLocalVideoInfo always asks the /player endpoint instead.
 
   const nextResponseStr = htmlPage.match(/(?:window\s*\[\s*["']ytInitialData["']\s*\]|ytInitialData)\s*=\s*(\{.+?\});/)?.[1]
   let nextResponse
@@ -462,7 +452,6 @@ async function getWatchHTMLWatchPage(videoId, fetchFunc) {
     initialAttestationData,
     session,
     playerId,
-    playerResponse,
     nextResponse
   }
 }
@@ -587,32 +576,26 @@ export async function getLocalVideoInfo(id) {
     player.po_token = contentPoToken
   }
 
-  let playerResponse
   let nextResponse
   const context = htmlExtracts.session.context
 
-  if (htmlExtracts.playerResponse) {
-    totalAdTimeMilliseconds = extractTotalAdTimeMilliseconds(htmlExtracts.playerResponse)
-
-    playerResponse = { data: htmlExtracts.playerResponse }
-  } else {
-    playerResponse = await htmlExtracts.session.actions.execute('/player', {
-      videoId: id,
-      racyCheckOk: true,
-      contentCheckOk: true,
-      playbackContext: {
-        contentPlaybackContext: {
-          vis: 0,
-          splay: false,
-          lactMilliseconds: '-1',
-          signatureTimestamp: player.signature_timestamp
-        }
-      },
-      serviceIntegrityDimensions: {
-        poToken: contentPoToken
+  // fetchFunc records the response time and the ad time as this response arrives
+  const playerResponse = await htmlExtracts.session.actions.execute('/player', {
+    videoId: id,
+    racyCheckOk: true,
+    contentCheckOk: true,
+    playbackContext: {
+      contentPlaybackContext: {
+        vis: 0,
+        splay: false,
+        lactMilliseconds: '-1',
+        signatureTimestamp: player.signature_timestamp
       }
-    })
-  }
+    },
+    serviceIntegrityDimensions: {
+      poToken: contentPoToken
+    }
+  })
 
   if (htmlExtracts.nextResponse) {
     nextResponse = { data: htmlExtracts.nextResponse }
