@@ -322,8 +322,12 @@ findings fixed; the cleanups and enhancements it lists are still open):
   database has an (normally empty) `~` sibling in the data directory — do not delete the
   mechanism as dead files. `readFileAsync` now throws when an existing file cannot be
   read instead of returning `''`, which nedb would have saved back as an empty database.
-- **Version code** is `major*100000000 + minor*1000000 + patch*10000 + build`; the build
-  fails if a part outgrows its width (build <= 9999) rather than colliding.
+- **Version code** is `1000000000 + major*100000000 + minor*1000000 + patch*10000 + build`
+  (0.25.2 is 1,025,020,000); the build fails if a part outgrows its width (major <= 10,
+  build <= 9999) rather than colliding or passing Android's 2,100,000,000 ceiling. The
+  10^9 base was added on 2026-12-18: upstream's formula, which builds made here before
+  2026-08-31 also used, gives 0.x releases codes up to ~10^9 (0.25.2 was 250,002,000), and
+  Android refuses to install a lower code over a higher one. Never lower the base.
 - `KeepAliveService` catches a refused `startForeground`; `MediaSessionFacade.decodeArt`
   no longer throws on a malformed URL; `MainActivity` sets window attributes back so the
   cutout mode applies; `FreeTubeWebView` uses safe casts on its parent;
