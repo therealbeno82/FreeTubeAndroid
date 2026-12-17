@@ -1,5 +1,4 @@
 import Datastore from '@seald-io/nedb'
-import * as androidStorage from '../renderer/helpers/android/nedb'
 
 let dbPath = null
 
@@ -29,7 +28,7 @@ if (process.env.IS_ELECTRON_MAIN) {
 function createDatastore(name) {
   let storage
   if (process.env.IS_ANDROID) {
-    storage = androidStorage
+    storage = require('../renderer/helpers/android/nedb')
   }
   return new Datastore({
     filename: dbPath(name),

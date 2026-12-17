@@ -131,6 +131,14 @@ session, PO tokens).
 `src/renderer/helpers/android/nedb.js` backs the datastores on Android — `src/datastores/index.js`
 picks the storage implementation per platform.
 
+Only `webpack.android.config.js` maps `android` to the real bridge. The renderer and web
+configs map it to an empty object, so shared components can import it at the top of the
+file as long as every call sits behind `process.env.IS_ANDROID`. The Electron main config
+has no mapping at all: Android-only code that main can reach (it bundles `src/datastores/`)
+must be loaded with `require()` inside an `if (process.env.IS_ANDROID)` branch, which
+DefinePlugin makes constant so webpack drops it before resolving. A static import there
+breaks `pnpm run pack`, which CI's Linter job runs.
+
 ### Data backends
 
 `src/renderer/helpers/api/local.js` (youtubei.js extractor) and `invidious.js` are the two backends,
@@ -330,7 +338,7 @@ findings fixed; the cleanups and enhancements it lists are still open):
 
 ## Lint status
 
-As of 2026-11-13 eslint and stylelint both report **zero errors** (eslint has 9
+As of 2026-12-18 eslint and stylelint both report **zero errors** (eslint has 8
 warnings left, all unused variables or undefined globals in upstream files), and
 `testAndroid.yml` now fails on a lint error, so keep it that way. The i18n lint rule reads
 `static/locales-android/en-US.yaml` as well as `static/locales`, which is where the

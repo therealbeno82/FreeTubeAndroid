@@ -44,6 +44,10 @@ const config = {
     path: path.join(__dirname, '../dist'),
     filename: '[name].js',
   },
+  externals: {
+    // the Android shell's JavaScript bridge, see webpack.android.config.js
+    android: '{}'
+  },
   module: {
     rules: [
       {
@@ -138,6 +142,7 @@ const config = {
       'process.platform': `'${process.platform}'`,
       'process.env.IS_ELECTRON': true,
       'process.env.IS_ELECTRON_MAIN': false,
+      'process.env.IS_ANDROID': false,
       'process.env.SUPPORTS_LOCAL_API': true,
       __VUE_OPTIONS_API__: 'true',
       __VUE_PROD_DEVTOOLS__: 'false',

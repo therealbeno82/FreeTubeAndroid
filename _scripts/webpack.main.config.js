@@ -54,7 +54,8 @@ const config = {
   plugins: [
     new webpack.DefinePlugin({
       'process.platform': `'${process.platform}'`,
-      'process.env.IS_ELECTRON_MAIN': true
+      'process.env.IS_ELECTRON_MAIN': true,
+      'process.env.IS_ANDROID': false
     })
   ],
   output: {
